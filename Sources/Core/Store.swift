@@ -12,8 +12,8 @@ final class Store: ObservableObject {
     @Published var genCount = 0
     @Published var cachedOutfit: Outfit?
     @Published var cachedDay = ""
-    static let dailyFree = 3
-    static let dailyPro = 15
+    static let dailyFree = 1     // 1 free look/day = the hook; restyle / other occasions = Pro
+    static let dailyPro = 15     // anti-abuse soft cap; effectively unlimited for humans
 
     private let key = "wearly.state.v2"
     private let kvs = NSUbiquitousKeyValueStore.default
