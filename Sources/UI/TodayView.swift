@@ -8,7 +8,6 @@ struct TodayView: View {
     @State private var outfit: Outfit?
     @State private var generating = false
     @State private var error: String?
-    @State private var regenCount = 0
     @State private var showPaywall = false
     @State private var showAdd = false
     @State private var showShare = false
@@ -52,7 +51,10 @@ struct TodayView: View {
         .sheet(isPresented: $showShare) {
             if let o = outfit { ShareOutfitCard(garments: store.garments(o.garmentIDs), weatherSummary: weather.weather?.summary ?? "", occasion: occasion.label).presentationDetents([.large]) }
         }
-        .task { if outfit == nil, !store.closet.isEmpty { await generate(reset: true) } }
+        .task {
+            if let cached = store.todaysCachedOutfit(for: occasion) { outfit = cached }
+            else if outfit == nil, !store.closet.isEmpty { await generate(reset: true) }
+        }
         .onChange(of: weather.weather) { _, _ in if outfit == nil, !store.closet.isEmpty { Task { await generate(reset: true) } } }
     }
 
@@ -71,9 +73,17 @@ struct TodayView: View {
                     iconButton("heart") { store.saveOutfit(o); haptic() }
                     iconButton("square.and.arrow.up") { pro.isPro ? (showShare = true) : (showPaywall = true) }
                 }
-                Button { regenerate() } label: {
-                    Label("Show another option", systemImage: "arrow.triangle.2.circlepath").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.accent).frame(maxWidth: .infinity)
-                }.buttonStyle(.plain)
+                if store.generationsLeft(pro.isPro) > 0 {
+                    Button { regenerate() } label: {
+                        Label("Show another option", systemImage: "arrow.triangle.2.circlepath").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.accent).frame(maxWidth: .infinity)
+                    }.buttonStyle(.plain)
+                } else if pro.isPro {
+                    Text("You've styled a lot today — fresh looks reset tomorrow.").font(.system(size: 12)).foregroundStyle(Theme.textLow).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+                } else {
+                    Button { showPaywall = true } label: {
+                        Label("Unlock unlimited restyling", systemImage: "lock").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.accent).frame(maxWidth: .infinity)
+                    }.buttonStyle(.plain)
+                }
             } else if let e = error {
                 VStack(spacing: 10) { Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.warning); Text(e).font(.subheadline).foregroundStyle(Theme.textMid).multilineTextAlignment(.center) }.frame(maxWidth: .infinity).frame(height: 160)
                 Button("Try again") { Task { await generate(reset: true) } }.buttonStyle(SecondaryButtonStyle())
@@ -105,17 +115,19 @@ struct TodayView: View {
     }
 
     private func regenerate() {
-        if !pro.isPro && regenCount >= 1 { showPaywall = true; return }
+        if !store.canGenerate(pro.isPro) { showPaywall = true; return }
         Task { await generate(reset: false) }
     }
     private func generate(reset: Bool) async {
         guard !store.closet.isEmpty else { return }
-        if reset { regenCount = 0 }
+        // daily limit: free → paywall; Pro over the anti-abuse cap → keep current outfit, no call
+        guard store.canGenerate(pro.isPro) else { if !pro.isPro { showPaywall = true }; return }
         generating = true; error = nil
         do {
             let o = try await WearlyAPI.outfit(closet: store.closet, weather: weather.weather, occasion: occasion, style: store.prefs.bodyNote)
             var x = o; x.occasion = occasion
-            outfit = x; regenCount += 1
+            outfit = x
+            store.recordGeneration(); store.cacheOutfit(x)
         } catch { self.error = (error as? APIError)?.errorDescription ?? error.localizedDescription }
         generating = false
     }

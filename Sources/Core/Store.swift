@@ -7,7 +7,15 @@ final class Store: ObservableObject {
     @Published var prefs = StylePrefs()
     @Published var isPro = false
 
-    private let key = "wearly.state.v1"
+    // daily AI rate-limit (anti-abuse + cost control; backend has no login so counted locally)
+    @Published var genDate = ""
+    @Published var genCount = 0
+    @Published var cachedOutfit: Outfit?
+    @Published var cachedDay = ""
+    static let dailyFree = 3
+    static let dailyPro = 15
+
+    private let key = "wearly.state.v2"
     private let kvs = NSUbiquitousKeyValueStore.default
     init() {
         load()
@@ -16,6 +24,20 @@ final class Store: ObservableObject {
     }
 
     func garments(_ ids: [UUID]) -> [Garment] { ids.compactMap { id in closet.first { $0.id == id } } }
+
+    // MARK: daily AI limit
+    private func todayStr() -> String { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: Date()) }
+    private func rollDay() {
+        let t = todayStr()
+        if genDate != t { genDate = t; genCount = 0 }
+        if cachedDay != t { cachedOutfit = nil; cachedDay = t }
+    }
+    func dailyCap(_ isPro: Bool) -> Int { isPro ? Self.dailyPro : Self.dailyFree }
+    func canGenerate(_ isPro: Bool) -> Bool { rollDay(); return genCount < dailyCap(isPro) }
+    func generationsLeft(_ isPro: Bool) -> Int { rollDay(); return max(0, dailyCap(isPro) - genCount) }
+    func recordGeneration() { rollDay(); genCount += 1; save() }
+    func cacheOutfit(_ o: Outfit) { rollDay(); cachedOutfit = o; cachedDay = todayStr(); save() }
+    func todaysCachedOutfit(for occasion: Occasion) -> Outfit? { rollDay(); if let c = cachedOutfit, c.occasion == occasion { return c }; return nil }
 
     func addGarment(_ g: Garment) { closet.insert(g, at: 0); save() }
     func updateGarment(_ g: Garment) { if let i = closet.firstIndex(where: { $0.id == g.id }) { closet[i] = g; save() } }
@@ -34,9 +56,12 @@ final class Store: ObservableObject {
     }
 
     // MARK: persistence
-    private struct Snapshot: Codable { var closet: [Garment]; var outfits: [Outfit]; var prefs: StylePrefs; var isPro: Bool }
+    private struct Snapshot: Codable {
+        var closet: [Garment]; var outfits: [Outfit]; var prefs: StylePrefs; var isPro: Bool
+        var genDate: String? = nil; var genCount: Int? = nil; var cachedOutfit: Outfit? = nil; var cachedDay: String? = nil
+    }
     private func save() {
-        if let d = try? JSONEncoder().encode(Snapshot(closet: closet, outfits: outfits, prefs: prefs, isPro: isPro)) {
+        if let d = try? JSONEncoder().encode(Snapshot(closet: closet, outfits: outfits, prefs: prefs, isPro: isPro, genDate: genDate, genCount: genCount, cachedOutfit: cachedOutfit, cachedDay: cachedDay)) {
             UserDefaults.standard.set(d, forKey: key); kvs.set(d, forKey: key); kvs.synchronize()
         }
         WidgetPublisher.publish(store: self)
@@ -46,6 +71,7 @@ final class Store: ObservableObject {
             closet = Self.sampleCloset; return
         }
         closet = s.closet; outfits = s.outfits; prefs = s.prefs; isPro = s.isPro
+        genDate = s.genDate ?? ""; genCount = s.genCount ?? 0; cachedOutfit = s.cachedOutfit; cachedDay = s.cachedDay ?? ""
     }
     @objc private func iCloudChanged() { Task { @MainActor in mergeFromiCloud() } }
     private func mergeFromiCloud() {
