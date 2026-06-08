@@ -1,0 +1,12 @@
+{
+  "identifier" : "WEARLY-SK",
+  "nonRenewingSubscriptions" : [],
+  "products" : [{
+    "displayPrice" : "9.99", "familyShareable" : false, "internalID" : "WEARLYPRO01",
+    "localizations" : [{ "description" : "Unlimited daily weather-aware outfits, packing and sharing — one-time.", "displayName" : "Wearly Pro", "locale" : "en_US" }],
+    "productID" : "com.duolaameng.wearly.pro", "referenceName" : "Wearly Pro", "type" : "NonConsumable"
+  }],
+  "settings" : { "_failTransactionsEnabled" : false },
+  "subscriptionGroups" : [],
+  "version" : { "major" : 3, "minor" : 0 }
+}
